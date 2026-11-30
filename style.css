@@ -1,0 +1,33 @@
+*, *::before, *::after { box-sizing: border-box; }
+html, body {
+  background: radial-gradient(circle at 12% 8%, #FFF9F0 0%, #FAF7F2 45%, #F2EAE0 100%);
+  color: #140B06;
+  font-family: 'DM Sans', sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  overflow-x: hidden;
+  width: 100%;
+  min-height: 100dvh;
+}
+h1, h2, h3, h4, .font-display { font-family: 'Plus Jakarta Sans', sans-serif; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+.glass-topbar { background: rgba(250, 247, 242, 0.90); backdrop-filter: blur(22px) saturate(165%); -webkit-backdrop-filter: blur(22px) saturate(165%); }
+.glass-surface { background: rgba(255, 255, 255, 0.93); backdrop-filter: blur(16px); border: 1px solid rgba(229, 218, 201, 0.88); box-shadow: 0 10px 32px -8px rgba(20, 11, 6, 0.07); }
+.menu-card { background: rgba(255, 255, 255, 0.96); border: 1px solid rgba(229, 218, 201, 0.92); box-shadow: 0 6px 20px -6px rgba(20, 11, 6, 0.06); transition: transform 0.2s ease, box-shadow 0.2s ease; }
+.menu-card:hover { box-shadow: 0 14px 30px -8px rgba(20, 11, 6, 0.11); }
+.admin-card { background: rgba(255, 255, 255, 0.95); border: 1px solid rgba(229, 218, 201, 0.95); box-shadow: 0 8px 26px -6px rgba(20, 11, 6, 0.06); }
+.espresso-hero { background: linear-gradient(135deg, #140B06 0%, #27180F 55%, #3A2316 100%); box-shadow: 0 14px 34px -10px rgba(20, 11, 6, 0.34); }
+.receipt-paper { background: #FFFFFF; border: 1px solid #E5DAC9; box-shadow: 0 12px 34px rgba(20, 11, 6, 0.08); }
+.safe-bottom-nav { padding-bottom: max(0.5rem, env(safe-area-inset-bottom)); }
+@keyframes slideInToast { from { opacity: 0; transform: translateY(-16px) scale(0.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
+.toast-enter { animation: slideInToast 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+@keyframes modalPop { from { opacity: 0; transform: translateY(20px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+.modal-sheet { animation: modalPop 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+@media print {
+  body * { visibility: hidden; }
+  #qr-print-sheet, #qr-print-sheet *, #public-invoice-card, #public-invoice-card * { visibility: visible; }
+  #qr-print-sheet, #public-invoice-card { position: absolute; left: 0; top: 0; width: 100%; background: #FFFFFF !important; padding: 12px; }
+  .no-print { display: none !important; }
+}

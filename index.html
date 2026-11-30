@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Roast &amp; Crumb — Artisan Table Ordering, E-Bill &amp; POS</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- External Stylesheet -->
+  <link rel="stylesheet" href="./style.css" />
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['DM Sans', 'sans-serif'],
+            display: ['Plus Jakarta Sans', 'sans-serif'],
+          },
+          colors: {
+            cream: { 50: '#FAF7F2', 100: '#F3ECE1', 200: '#E5DAC9', 300: '#D2C1A8' },
+            espresso: { 600: '#644A38', 700: '#452F21', 800: '#27180F', 900: '#140B06' },
+            terracotta: { 500: '#D45628', 600: '#B54319', 700: '#8F310F' },
+            olive: { 600: '#246A44', 100: '#E0F3E8' }
+          }
+        }
+      }
+    };
+  </script>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-terracotta-500 selection:text-white relative">
+
+  <script>
+    const APP_CONFIG = {
+      firebaseDbUrl: "https://cafe-be13a-default-rtdb.firebaseio.com",
+      firebaseApiKey: "AIzaSyCnxPHJw5pdL7NxqO3T9Roj6rgYnFuwfQg",
+      defaultCafeName: "Roast & Crumb Cafe",
+      defaultUpiId: "roastandcrumb@upi",
+      defaultAdminPin: "1234",
+      defaultGstRate: 5,
+      defaultGstEnabled: true,
+      defaultCustomerMenuEnabled: true,
+      currency: "₹"
+    };
+  </script>
+
+  <div id="toast-stack" class="no-print fixed top-3 right-3 left-3 sm:left-auto sm:w-96 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- =====================================================================
+       PANEL 0: PUBLIC E-BILL INVOICE & STAR FEEDBACK VIEW (?bill=BILL_ID)
+  ===================================================================== -->
+  <div id="invoice-feedback-shell" class="hidden relative z-10 flex-1 flex flex-col max-w-lg w-full mx-auto px-4 py-6 space-y-5">
+    <div id="public-invoice-card" class="receipt-paper rounded-3xl p-5 sm:p-6 space-y-4">
+      <div class="text-center border-b border-dashed border-cream-300 pb-4">
+        <div class="w-12 h-12 rounded-2xl espresso-hero text-amber-300 flex items-center justify-center mx-auto mb-2">
+          <i class="w-6 h-6" data-lucide="receipt"></i>
+        </div>
+        <h1 id="inv-cafe-name" class="font-display font-extrabold text-xl text-espresso-900">Roast &amp; Crumb Cafe</h1>
+        <p id="inv-cafe-address" class="text-[11px] text-espresso-600 mt-0.5"></p>
+        <p id="inv-cafe-gstin" class="text-[11px] font-mono font-bold text-espresso-800 mt-0.5"></p>
+        <span id="inv-status-badge" class="inline-block mt-2 px-3 py-1 rounded-full text-[11px] font-extrabold bg-olive-100 text-olive-600">PAID / VERIFIED ✓</span>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2 text-xs bg-cream-50 p-3 rounded-2xl border border-cream-200">
+        <div><span class="text-espresso-600 block">Bill Number</span><strong id="inv-bill-code" class="text-espresso-900 text-sm">#0000</strong></div>
+        <div class="text-right"><span class="text-espresso-600 block">Table / Guest</span><strong id="inv-table-guest" class="text-espresso-900">Table --</strong></div>
+        <div><span class="text-espresso-600 block">Date &amp; Time</span><strong id="inv-date-time" class="text-espresso-900">--</strong></div>
+        <div class="text-right"><span class="text-espresso-600 block">Payment Mode</span><strong id="inv-pay-mode" class="text-olive-600">Paid</strong></div>
+      </div>
+
+      <div id="inv-items-list" class="space-y-2 text-xs border-b border-dashed border-cream-300 pb-3"></div>
+
+      <div class="space-y-1 text-xs">
+        <div class="flex justify-between text-espresso-600"><span>Subtotal</span><span id="inv-subtotal">₹0</span></div>
+        <div id="inv-gst-row" class="flex justify-between text-espresso-600"><span id="inv-gst-label">GST (5%)</span><span id="inv-gst">₹0</span></div>
+        <div class="flex justify-between font-display font-extrabold text-lg text-espresso-900 pt-2 border-t border-cream-200">
+          <span>Grand Total Paid</span>
+          <span id="inv-grand-total" class="text-terracotta-600">₹0</span>
+        </div>
+      </div>
+
+      <p id="inv-footer-note" class="text-center text-[11px] text-espresso-600 pt-1"></p>
+
+      <button type="button" onclick="window.print()" class="no-print w-full espresso-hero text-white font-bold text-xs py-3 rounded-xl flex items-center justify-center gap-2">
+        <i class="w-4 h-4 text-amber-300" data-lucide="printer"></i>
+        <span>Download / Print Invoice PDF</span>
+      </button>
+    </div>
+
+    <div id="inv-feedback-box" class="no-print glass-surface rounded-3xl p-5 sm:p-6 text-center space-y-4 border-2 border-amber-400/60">
+      <div>
+        <span class="text-[10px] font-extrabold uppercase tracking-widest text-terracotta-600">We Value Your Experience</span>
+        <h2 class="font-display font-extrabold text-lg text-espresso-900 mt-0.5">Rate Your Visit</h2>
+        <p class="text-xs text-espresso-600 mt-0.5">Tap a star below to share your feedback with our cafe team</p>
+      </div>
+
+      <div id="star-selector-row" class="flex items-center justify-center gap-2 py-1">
+        <button type="button" data-star="1" onclick="selectFeedbackStar(1)" class="text-4xl transition transform hover:scale-110 focus:outline-none">☆</button>
+        <button type="button" data-star="2" onclick="selectFeedbackStar(2)" class="text-4xl transition transform hover:scale-110 focus:outline-none">☆</button>
+        <button type="button" data-star="3" onclick="selectFeedbackStar(3)" class="text-4xl transition transform hover:scale-110 focus:outline-none">☆</button>
+        <button type="button" data-star="4" onclick="selectFeedbackStar(4)" class="text-4xl transition transform hover:scale-110 focus:outline-none">☆</button>
+        <button type="button" data-star="5" onclick="selectFeedbackStar(5)" class="text-4xl transition transform hover:scale-110 focus:outline-none">☆</button>
+      </div>
+      <div id="selected-star-label" class="text-xs font-extrabold text-amber-700">Tap stars to rate (1 to 5)</div>
+
+      <textarea id="inv-feedback-comment" rows="3" placeholder="How was the coffee, food & service? (Optional)" class="w-full bg-white border border-cream-300 rounded-2xl p-3.5 text-xs focus:outline-none focus:border-terracotta-500"></textarea>
+
+      <button id="btn-submit-feedback" type="button" onclick="submitCustomerInvoiceFeedback()" class="w-full bg-gradient-to-r from-terracotta-500 to-terracotta-600 text-white font-display font-bold text-sm py-3.5 rounded-2xl shadow-md transition">
+        Submit Star Feedback ★
+      </button>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       PANEL 1: CUSTOMER ORDERING INTERFACE (?t=TOKEN) WITH BOTTOM NAV BAR
+  ===================================================================== -->
+  <div id="customer-shell" class="hidden relative z-10 flex-1 flex flex-col max-w-4xl w-full mx-auto pb-36 sm:pb-40">
+    <header class="sticky top-0 z-30 glass-topbar border-b border-cream-200/80 px-3 sm:px-5 py-2.5 sm:py-3.5 shadow-2xs">
+      <div class="flex items-center justify-between gap-1.5 sm:gap-3">
+        <div class="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+          <div class="w-9 h-9 sm:w-11 sm:h-11 rounded-xl sm:rounded-2xl espresso-hero text-cream-50 flex items-center justify-center shrink-0">
+            <i class="w-4 h-4 sm:w-5 sm:h-5 text-amber-300" data-lucide="coffee"></i>
+          </div>
+          <div class="min-w-0">
+            <h1 id="ui-cafe-title" class="font-display font-extrabold text-[15px] sm:text-lg text-espresso-900 tracking-tight truncate leading-tight">Roast &amp; Crumb Cafe</h1>
+            <p class="text-[10px] sm:text-[11px] font-medium text-espresso-600 truncate flex items-center gap-1 mt-0.5">
+              <span id="ui-store-dot" class="w-1.5 h-1.5 rounded-full bg-olive-600 inline-block shrink-0"></span>
+              <span id="ui-table-subtitle" class="truncate">Group Table Order • WhatsApp E-Bill</span>
+            </p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <button type="button" onclick="openWaiterDialog()" class="bg-amber-100 text-amber-950 border border-amber-300 px-2.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1">
+            <i class="w-4 h-4 text-amber-700" data-lucide="bell-ring"></i>
+            <span class="hidden sm:inline">Call Staff</span>
+          </button>
+
+          <button type="button" onclick="openScanPopup()" class="espresso-hero text-cream-50 px-3 py-1.5 rounded-xl text-right cursor-pointer border border-white/10">
+            <span class="block text-[8px] uppercase tracking-widest text-amber-300 font-extrabold leading-none">Table</span>
+            <span id="ui-table-badge" class="font-display font-extrabold text-xs sm:text-sm leading-tight block mt-0.5">--</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="global-menu-paused-banner" class="hidden mt-2.5 bg-red-50 border-2 border-red-300 text-red-950 rounded-2xl p-3 text-xs flex items-center justify-between gap-2.5">
+        <div>
+          <div class="font-display font-extrabold text-red-700 flex items-center gap-1.5">
+            <span>⏸ Menu Ordering Currently Paused</span>
+          </div>
+          <p id="global-menu-paused-msg" class="mt-0.5 text-espresso-800 text-[11px]">Our kitchen is taking a short break. You can still view your Orders &amp; My Bill.</p>
+        </div>
+      </div>
+
+      <div id="invalid-token-banner" class="hidden mt-2.5 bg-red-50 border border-red-200 text-red-950 rounded-2xl p-3 text-xs flex items-center justify-between gap-2.5">
+        <div>
+          <div class="font-display font-extrabold text-red-700">Table QR Not Linked</div>
+          <p class="mt-0.5 text-espresso-700 text-[11px]">Scan the QR stand on your table to start ordering.</p>
+        </div>
+        <button type="button" onclick="openScanPopup()" class="espresso-hero text-white font-bold px-3 py-2 rounded-xl shrink-0 text-xs">Scan QR</button>
+      </div>
+
+      <div id="table-locked-banner" class="hidden mt-2.5 bg-amber-50 border-2 border-amber-400 text-espresso-900 rounded-2xl p-3 text-xs flex items-center justify-between gap-2.5">
+        <div>
+          <div class="font-display font-extrabold text-amber-900">Table Session Closed</div>
+          <p class="mt-0.5 text-espresso-700 text-[11px]">Ordering is locked. Ask staff to activate your table session.</p>
+        </div>
+        <button type="button" onclick="triggerWaiterCall('Please Unlock Table Session')" class="bg-terracotta-500 text-white font-bold px-3 py-2 rounded-xl shrink-0 text-xs">Unlock</button>
+      </div>
+
+      <div id="cust-menu-search-header" class="mt-2.5 space-y-2">
+        <input id="cust-search-box" type="text" oninput="renderCustomerMenuGrid()" placeholder="Search espresso, sandwiches, desserts..." class="w-full bg-white/95 border border-cream-200 rounded-xl px-3.5 py-2 text-sm" />
+        <div id="cust-category-bar" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"></div>
+      </div>
+    </header>
+
+    <!-- CUSTOMER TAB 1: MENU -->
+    <main id="cust-tab-view-menu" class="px-3 sm:px-5 pt-4 flex-1">
+      <div class="flex items-center justify-between mb-3">
+        <h2 id="cust-category-title" class="font-display font-extrabold text-base sm:text-lg text-espresso-900">All Menu Items</h2>
+        <span id="cust-items-count" class="text-[11px] font-bold bg-white border border-cream-200 px-2.5 py-1 rounded-full">Loading...</span>
+      </div>
+      <div id="cust-menu-container" class="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4"></div>
+    </main>
+
+    <!-- CUSTOMER TAB 2: ORDERS -->
+    <section id="cust-tab-view-orders" class="hidden px-3 sm:px-5 pt-4 flex-1 space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="font-display font-extrabold text-base sm:text-lg text-espresso-900">Table Orders &amp; Kitchen Status</h2>
+          <p class="text-xs text-espresso-600">All rounds ordered by your table in this session</p>
+        </div>
+        <button type="button" onclick="switchCustomerNav('menu')" class="bg-terracotta-500 text-white font-bold text-xs px-3.5 py-2 rounded-xl shadow-xs">+ Add More</button>
+      </div>
+      <div id="cust-orders-list-container" class="space-y-3"></div>
+    </section>
+
+    <!-- CUSTOMER TAB 3: MY BILL -->
+    <section id="cust-tab-view-bill" class="hidden px-3 sm:px-5 pt-4 flex-1 space-y-4">
+      <div>
+        <h2 class="font-display font-extrabold text-base sm:text-lg text-espresso-900">My Consolidated Table Bill</h2>
+        <p class="text-xs text-espresso-600">Pay via UPI App or Counter &amp; get instant WhatsApp E-Bill</p>
+      </div>
+      <div id="cust-my-bill-container" class="space-y-4"></div>
+    </section>
+
+    <!-- Floating Review Cart Banner -->
+    <div id="cust-cart-bar" class="hidden fixed bottom-16 left-0 right-0 z-40 px-3 pb-2 pointer-events-none">
+      <div class="max-w-4xl mx-auto pointer-events-auto">
+        <button type="button" onclick="openOrderRoundDrawer()" class="w-full espresso-hero text-cream-50 rounded-2xl p-3 sm:px-5 flex items-center justify-between border border-white/15 shadow-xl">
+          <div class="flex items-center gap-3">
+            <span id="cart-pill-qty" class="bg-terracotta-500 text-white font-display font-extrabold text-sm w-8 h-8 rounded-xl flex items-center justify-center">0</span>
+            <div class="text-left">
+              <span class="block text-[10px] text-amber-300 font-semibold">Table <span id="cart-pill-table">--</span> • Ready to Send</span>
+              <span id="cart-pill-total" class="font-display font-extrabold text-sm text-white block">₹0</span>
+            </div>
+          </div>
+          <span class="font-bold text-xs bg-white/15 px-3.5 py-2 rounded-xl">Review &amp; Send →</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- BOTTOM NAVIGATION BAR -->
+    <nav class="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-xl border-t border-cream-200 safe-bottom-nav shadow-[0_-6px_24px_rgba(20,11,6,0.08)]">
+      <div class="max-w-4xl mx-auto grid grid-cols-3 gap-1 px-2 pt-1.5">
+        <button id="cust-nav-btn-menu" type="button" onclick="switchCustomerNav('menu')" class="relative flex flex-col items-center justify-center py-1.5 rounded-2xl transition text-terracotta-600 bg-terracotta-500/12 font-extrabold">
+          <i class="w-5 h-5 mb-0.5" data-lucide="utensils-crossed"></i>
+          <span class="text-[11px] font-display tracking-tight">Menu</span>
+          <span id="nav-pill-cart" class="hidden absolute top-1 right-6 sm:right-14 bg-terracotta-500 text-white text-[9px] font-extrabold px-1.5 py-0.2 rounded-full">0</span>
+        </button>
+
+        <button id="cust-nav-btn-orders" type="button" onclick="switchCustomerNav('orders')" class="relative flex flex-col items-center justify-center py-1.5 rounded-2xl transition text-espresso-600 hover:bg-cream-100 font-bold">
+          <i class="w-5 h-5 mb-0.5" data-lucide="clipboard-list"></i>
+          <span class="text-[11px] font-display tracking-tight">Orders</span>
+          <span id="nav-pill-orders" class="hidden absolute top-1 right-6 sm:right-14 bg-amber-500 text-espresso-900 text-[9px] font-extrabold px-1.5 py-0.2 rounded-full">0</span>
+        </button>
+
+        <button id="cust-nav-btn-bill" type="button" onclick="switchCustomerNav('bill')" class="relative flex flex-col items-center justify-center py-1.5 rounded-2xl transition text-espresso-600 hover:bg-cream-100 font-bold">
+          <i class="w-5 h-5 mb-0.5" data-lucide="receipt"></i>
+          <span class="text-[11px] font-display tracking-tight">My Bill</span>
+          <span id="nav-pill-bill" class="hidden absolute top-1 right-4 sm:right-12 bg-olive-600 text-white text-[9px] font-extrabold px-1.5 py-0.2 rounded-full">₹0</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- MODAL: QR SCANNER -->
+  <div id="scan-qr-popup" class="hidden fixed inset-0 z-50 bg-espresso-900/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="modal-sheet bg-cream-50 w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 text-center">
+      <div class="flex items-center justify-between pb-3 border-b border-cream-200">
+        <h3 class="font-display font-extrabold text-base text-espresso-900">Scan Table QR Code</h3>
+        <button type="button" onclick="closeScanPopup()" class="p-2 rounded-xl bg-cream-100">✕</button>
+      </div>
+      <div class="py-4 space-y-3">
+        <div id="qr-camera-region" class="hidden w-full rounded-2xl overflow-hidden border-2 border-espresso-900 bg-black"></div>
+        <button type="button" onclick="startTableQrScanner()" class="w-full espresso-hero text-white font-bold py-3.5 rounded-2xl">Open Camera to Scan QR</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: SEND ORDER ROUND -->
+  <div id="order-round-drawer" class="hidden fixed inset-0 z-50 bg-espresso-900/70 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="modal-sheet bg-cream-50 w-full max-w-lg rounded-t-3xl sm:rounded-3xl max-h-[92dvh] flex flex-col overflow-hidden">
+      <div class="px-5 py-3.5 bg-white border-b border-cream-200 flex items-center justify-between">
+        <div>
+          <h3 class="font-display font-extrabold text-base text-espresso-900">Send Order to Kitchen</h3>
+          <p class="text-xs text-espresso-600">Adding to <strong id="drawer-table-name" class="text-terracotta-600">Table --</strong></p>
+        </div>
+        <button type="button" onclick="closeOrderRoundDrawer()" class="p-2 rounded-xl bg-cream-100">✕</button>
+      </div>
+
+      <div class="p-4 sm:p-5 overflow-y-auto flex-1 space-y-3.5">
+        <div id="drawer-items-list" class="space-y-2"></div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-xs font-bold text-espresso-800 mb-1">Your Name</label>
+            <input id="cust-guest-name" type="text" placeholder="e.g., Akash" class="w-full bg-white border border-cream-200 rounded-xl px-3.5 py-2.5 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-olive-600 mb-1">WhatsApp Number (For E-Bill &amp; Rating)</label>
+            <input id="cust-whatsapp-num" type="tel" maxlength="12" placeholder="e.g., 9876543210" class="w-full bg-white border border-olive-600/40 rounded-xl px-3.5 py-2.5 text-sm font-mono" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-espresso-800 mb-1">Cooking Note (Optional)</label>
+          <input id="cust-order-note" type="text" placeholder="Less sugar, extra hot..." class="w-full bg-white border border-cream-200 rounded-xl px-3.5 py-2.5 text-sm" />
+        </div>
+
+        <div class="bg-white rounded-2xl p-4 space-y-1 text-sm border border-cream-200">
+          <div class="flex justify-between"><span>Subtotal</span><span id="round-sub">₹0</span></div>
+          <div id="round-gst-row" class="flex justify-between"><span id="round-gst-label">GST (5%)</span><span id="round-gst">₹0</span></div>
+          <div class="border-t border-dashed border-cream-300 pt-2 flex justify-between font-display font-extrabold text-base">
+            <span>Round Total</span><span id="round-total" class="text-terracotta-600">₹0</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="p-4 bg-white border-t border-cream-200">
+        <button type="button" onclick="submitOrderRoundToKitchen()" class="w-full bg-terracotta-500 text-white font-display font-bold py-3.5 rounded-2xl shadow-lg">Add to Group Order</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: CALL WAITER -->
+  <div id="waiter-dialog" class="hidden fixed inset-0 z-50 bg-espresso-900/70 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="modal-sheet bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="font-display font-extrabold text-base">Call Staff</h3>
+        <button type="button" onclick="closeWaiterDialog()" class="p-2 rounded-xl bg-cream-100">✕</button>
+      </div>
+      <div class="grid grid-cols-2 gap-2 my-3">
+        <button type="button" onclick="triggerWaiterCall('Drinking Water')" class="p-3 rounded-xl border border-cream-200 text-xs font-bold">💧 Water</button>
+        <button type="button" onclick="triggerWaiterCall('Tissues & Cutlery')" class="p-3 rounded-xl border border-cream-200 text-xs font-bold">🍴 Tissues / Cutlery</button>
+        <button type="button" onclick="triggerWaiterCall('Clean Table')" class="p-3 rounded-xl border border-cream-200 text-xs font-bold">✨ Clean Table</button>
+        <button type="button" onclick="triggerWaiterCall('Bring Final Bill')" class="p-3 rounded-xl border border-cream-200 text-xs font-bold">🧾 Final Bill</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: ADMIN QUICK UPI CHANGER -->
+  <div id="admin-quick-upi-modal" class="hidden fixed inset-0 z-50 bg-espresso-900/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="modal-sheet bg-cream-50 w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 space-y-4 shadow-2xl border border-cream-200">
+      <div class="flex items-center justify-between border-b border-cream-200 pb-3">
+        <div>
+          <h3 class="font-display font-extrabold text-base text-espresso-900">Change Active UPI ID</h3>
+          <p class="text-xs text-espresso-600">Updates customer UPI payment links instantaneously</p>
+        </div>
+        <button type="button" onclick="closeQuickUpiModal()" class="p-2 rounded-xl bg-cream-100 text-espresso-900">✕</button>
+      </div>
+
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-bold text-espresso-800 mb-1">UPI ID (VPA)</label>
+          <input id="quick-upi-input" type="text" placeholder="yourname@okaxis" class="w-full bg-white border border-cream-300 rounded-xl px-3.5 py-2.5 text-sm font-mono font-bold text-espresso-900" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-espresso-800 mb-1">Merchant / Payee Display Name</label>
+          <input id="quick-upi-payee" type="text" placeholder="Roast & Crumb Cafe" class="w-full bg-white border border-cream-300 rounded-xl px-3.5 py-2.5 text-sm" />
+        </div>
+        <div id="saved-upi-presets-box" class="space-y-1.5"></div>
+      </div>
+
+      <div class="flex gap-2 pt-1">
+        <button type="button" onclick="saveQuickUpiChange(false)" class="flex-1 espresso-hero text-white font-display font-bold text-xs py-3.5 rounded-xl">Update UPI Now ✓</button>
+        <button type="button" onclick="saveQuickUpiChange(true)" class="bg-cream-200 hover:bg-cream-300 text-espresso-900 font-bold text-xs px-3.5 py-3.5 rounded-xl">Save &amp; Add Preset +</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: ADMIN EDIT CUSTOMER & BILL DETAIL -->
+  <div id="admin-edit-bill-modal" class="hidden fixed inset-0 z-50 bg-espresso-900/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="modal-sheet bg-cream-50 w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 space-y-4 shadow-2xl border border-cream-200">
+      <div class="flex items-center justify-between border-b border-cream-200 pb-3">
+        <div>
+          <h3 class="font-display font-extrabold text-base text-espresso-900">Edit Customer &amp; Bill Details</h3>
+          <p id="edit-bill-subtitle" class="text-xs text-espresso-600">Bill #0000</p>
+        </div>
+        <button type="button" onclick="closeAdminEditBillModal()" class="p-2 rounded-xl bg-cream-100 text-espresso-900">✕</button>
+      </div>
+
+      <input id="edit-bill-id" type="hidden" />
+
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-bold text-espresso-800 mb-1">Customer Name</label>
+          <input id="edit-bill-cust-name" type="text" placeholder="Customer Name" class="w-full bg-white border border-cream-300 rounded-xl px-3.5 py-2.5 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-olive-600 mb-1">WhatsApp Number (10-Digit)</label>
+          <input id="edit-bill-cust-wa" type="tel" maxlength="12" placeholder="9876543210" class="w-full bg-white border border-cream-300 rounded-xl px-3.5 py-2.5 text-sm font-mono" />
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-xs font-bold text-espresso-800 mb-1">Table Label</label>
+            <input id="edit-bill-table-label" type="text" class="w-full bg-white border border-cream-300 rounded-xl px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-espresso-800 mb-1">Payment Mode</label>
+            <select id="edit-bill-pay-mode" class="w-full bg-white border border-cream-300 rounded-xl px-3 py-2 text-sm">
+              <option value="Unpaid">Unpaid</option>
+              <option value="Online UPI">Online UPI</option>
+              <option value="Counter Pay">Counter Pay</option>
+              <option value="Card">Card</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-xs font-bold text-espresso-800 mb-1">GST Amount (₹)</label>
+            <input id="edit-bill-gst" type="number" oninput="recalcEditBillTotal()" class="w-full bg-white border border-cream-300 rounded-xl px-3 py-2 text-sm font-mono" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-espresso-800 mb-1">Grand Total (₹)</label>
+            <input id="edit-bill-total" type="number" class="w-full bg-white border border-cream-300 rounded-xl px-3 py-2 text-sm font-mono font-bold" />
+          </div>
+        </div>
+      </div>
+
+      <div class="flex gap-2 pt-2">
+        <button type="button" onclick="saveAdminEditedBill()" class="flex-1 espresso-hero text-white font-display font-bold text-xs py-3.5 rounded-xl">Save Changes ✓</button>
+        <button type="button" onclick="saveAdminEditedBill(true)" class="bg-olive-600 text-white font-display font-bold text-xs px-4 py-3.5 rounded-xl">Save &amp; Send WA ↗</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       PANEL 2: WAITER VIEW (?waiter=1)
+  ===================================================================== -->
+  <div id="waiter-shell" class="hidden relative z-10 flex-1 flex flex-col max-w-5xl w-full mx-auto px-4 py-4">
+    <header class="espresso-hero text-cream-50 rounded-3xl p-4 flex items-center justify-between mb-4">
+      <h1 class="font-display font-extrabold text-lg">Service Board</h1>
+      <span class="text-xs text-amber-300 font-bold">Floor Staff View</span>
+    </header>
+    <div id="waiter-tables-control-grid" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5"></div>
+  </div>
+
+  <!-- =====================================================================
+       PANEL 3: ADMIN POS (?admin=1)
+  ===================================================================== -->
+  <div id="admin-shell" class="hidden relative z-10 flex-1 flex flex-col max-w-7xl w-full mx-auto px-3.5 sm:px-5 py-4">
+    <div id="admin-pin-gate" class="max-w-sm w-full mx-auto my-auto glass-surface rounded-3xl p-6 text-center">
+      <div class="w-14 h-14 rounded-2xl espresso-hero text-amber-300 flex items-center justify-center mx-auto mb-3">
+        <i class="w-6 h-6" data-lucide="lock"></i>
+      </div>
+      <h2 class="font-display font-extrabold text-xl text-espresso-900">Counter POS Access</h2>
+      <p class="text-xs text-espresso-600 mt-1">Enter Staff PIN to manage GST, UPI, Menu &amp; Bills</p>
+      <input id="input-admin-pin" type="password" maxlength="8" onkeyup="if(event.key==='Enter') handleAdminLogin()" placeholder="••••" class="mt-4 w-full text-center tracking-[0.5em] font-display font-extrabold text-2xl bg-white border border-cream-300 rounded-2xl py-3 px-4" />
+      <button type="button" onclick="handleAdminLogin()" class="mt-4 w-full espresso-hero text-white font-display font-bold py-3.5 rounded-2xl">Unlock Dashboard</button>
+    </div>
+
+    <div id="admin-workspace" class="hidden flex-1 flex flex-col gap-4">
+      <div class="espresso-hero text-cream-50 rounded-3xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div>
+          <h1 id="admin-cafe-heading" class="font-display font-extrabold text-lg sm:text-xl text-white">Roast &amp; Crumb — Counter POS</h1>
+          <p class="text-xs text-cream-300 mt-0.5">Live Controls: GST ON/OFF • Anytime UPI Switcher • Customer Menu ON/OFF</p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          <button id="nav-tab-orders" type="button" onclick="openAdminTab('orders')" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-terracotta-500 text-white">Live Tabs (<span id="nav-badge-orders">0</span>)</button>
+          <button id="nav-tab-menu" type="button" onclick="openAdminTab('menu')" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-white/10 text-cream-100">Menu ON/OFF</button>
+          <button id="nav-tab-customers" type="button" onclick="openAdminTab('customers')" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-white/10 text-cream-100">Customers &amp; Bills</button>
+          <button id="nav-tab-qr" type="button" onclick="openAdminTab('qr')" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-white/10 text-cream-100">QR Studio</button>
+          <button id="nav-tab-feedback" type="button" onclick="openAdminTab('feedback')" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-white/10 text-cream-100">Reviews (<span id="nav-badge-feedback">0</span> ★)</button>
+          <button id="nav-tab-whatsapp" type="button" onclick="openAdminTab('whatsapp')" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-white/10 text-cream-100">WhatsApp Link</button>
+          <button id="nav-tab-settings" type="button" onclick="openAdminTab('settings')" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-white/10 text-cream-100">GST &amp; UPI Settings</button>
+        </div>
+      </div>
+
+      <!-- INSTANT LIVE CONTROL BAR -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div class="admin-card rounded-2xl p-3.5 flex items-center justify-between gap-2 border-2 border-cream-200">
+          <div class="min-w-0">
+            <span class="text-[11px] font-bold uppercase text-espresso-600 block">Customer Menu</span>
+            <div id="kpi-menu-status-label" class="font-display font-extrabold text-sm mt-0.5 truncate">● ONLINE (Open)</div>
+          </div>
+          <button id="btn-quick-toggle-menu" type="button" onclick="quickToggleCustomerMenu()" class="px-3 py-2 rounded-xl text-xs font-extrabold transition shrink-0">Turn OFF</button>
+        </div>
+
+        <div class="admin-card rounded-2xl p-3.5 flex items-center justify-between gap-2 border-2 border-cream-200">
+          <div class="min-w-0">
+            <span class="text-[11px] font-bold uppercase text-espresso-600 block">GST Tax Billing</span>
+            <div id="kpi-gst-rate" class="font-display font-extrabold text-sm mt-0.5 truncate">● ON (5%)</div>
+          </div>
+          <button id="btn-quick-toggle-gst" type="button" onclick="quickToggleGst()" class="px-3 py-2 rounded-xl text-xs font-extrabold transition shrink-0">Turn OFF</button>
+        </div>
+
+        <div onclick="openQuickUpiModal()" class="admin-card rounded-2xl p-3.5 flex items-center justify-between gap-2 border-2 border-cream-200 cursor-pointer hover:border-espresso-900 transition">
+          <div class="min-w-0">
+            <span class="text-[11px] font-bold uppercase text-espresso-600 block">Active Receiving UPI</span>
+            <div id="kpi-active-upi" class="font-mono font-extrabold text-xs text-espresso-900 mt-0.5 truncate">roastandcrumb@upi</div>
+          </div>
+          <span class="bg-espresso-900 text-amber-300 px-2.5 py-2 rounded-xl text-[11px] font-bold shrink-0">Change ✎</span>
+        </div>
+
+        <div class="admin-card rounded-2xl p-3.5 flex items-center justify-between gap-2">
+          <div>
+            <span class="text-[11px] font-bold uppercase text-espresso-600 block">Total Sales</span>
+            <div id="kpi-total-sales" class="font-display font-extrabold text-lg text-olive-600 leading-tight">₹0</div>
+          </div>
+          <div onclick="openAdminTab('whatsapp')" class="text-right cursor-pointer">
+            <span class="text-[10px] font-bold text-espresso-600 block">WhatsApp</span>
+            <div id="kpi-wa-bridge-status" class="font-display font-extrabold text-[11px]">Checking...</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 1: LIVE TABLE BILLS -->
+      <div id="view-admin-orders" class="space-y-4">
+        <div class="admin-card rounded-2xl p-4">
+          <h3 class="font-display font-extrabold text-xs uppercase text-espresso-700 mb-2">Table Session Control</h3>
+          <div id="admin-tables-control-grid" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2"></div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          <div class="lg:col-span-2 space-y-3">
+            <div class="flex items-center justify-between">
+              <h2 class="font-display font-extrabold text-base text-espresso-900">Group Table Bills</h2>
+              <select id="filter-orders-status" onchange="renderAdminOrdersBoard()" class="bg-white border border-cream-200 rounded-xl px-3 py-1.5 text-xs font-bold">
+                <option value="active">Active Tables</option>
+                <option value="all">All Bills</option>
+                <option value="Paid/Completed">Paid / Completed</option>
+              </select>
+            </div>
+            <div id="admin-orders-cards" class="grid grid-cols-1 md:grid-cols-2 gap-3.5"></div>
+          </div>
+
+          <div class="space-y-4">
+            <div class="admin-card rounded-2xl p-4 space-y-2 border-2 border-amber-400/50">
+              <div class="flex items-center justify-between">
+                <h2 class="font-display font-extrabold text-sm text-espresso-900">Latest Customer Ratings</h2>
+                <button type="button" onclick="openAdminTab('feedback')" class="text-xs font-bold text-terracotta-600 hover:underline">All Reviews ↗</button>
+              </div>
+              <div id="admin-feedback-mini" class="space-y-2 max-h-48 overflow-y-auto no-scrollbar"></div>
+            </div>
+
+            <div class="admin-card rounded-2xl p-4 space-y-2 border-2 border-emerald-500/30">
+              <h2 class="font-display font-extrabold text-sm text-espresso-900">Admin Phone UPI Feed</h2>
+              <div id="admin-live-device-payments-mini" class="space-y-2 max-h-40 overflow-y-auto no-scrollbar"></div>
+            </div>
+
+            <div class="admin-card rounded-2xl p-4 space-y-2 border-2 border-olive-600/30">
+              <div class="flex items-center justify-between">
+                <h2 class="font-display font-extrabold text-sm text-espresso-900">WhatsApp Outbox</h2>
+                <button type="button" onclick="openAdminTab('whatsapp')" class="text-xs font-bold text-olive-600 hover:underline">Link Device ↗</button>
+              </div>
+              <div id="admin-wa-queue-mini" class="space-y-2 max-h-40 overflow-y-auto no-scrollbar"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: MENU MANAGER -->
+      <div id="view-admin-menu" class="hidden space-y-4">
+        <div class="admin-card rounded-3xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 border-2 border-espresso-900/15">
+          <div class="space-y-1 flex-1">
+            <div class="flex items-center gap-2">
+              <span class="font-display font-extrabold text-base text-espresso-900">Master Customer Menu Ordering</span>
+              <span id="menu-tab-status-badge" class="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full">ONLINE</span>
+            </div>
+            <p class="text-xs text-espresso-600">Turn OFF to pause all incoming customer orders across every table, or customize the pause message shown to guests.</p>
+            <div class="pt-1.5 flex flex-col sm:flex-row gap-2">
+              <input id="set-menu-paused-msg" type="text" placeholder="Pause message (e.g. Kitchen closed for break, back at 4 PM)" class="flex-1 bg-cream-50 border border-cream-300 rounded-xl px-3.5 py-2 text-xs" />
+              <button type="button" onclick="saveMenuPauseMessage()" class="bg-cream-200 hover:bg-cream-300 text-espresso-900 font-bold text-xs px-3.5 py-2 rounded-xl shrink-0">Save Message</button>
+            </div>
+          </div>
+          <button id="btn-menu-tab-master-toggle" type="button" onclick="quickToggleCustomerMenu()" class="px-5 py-3.5 rounded-2xl font-display font-extrabold text-xs shadow-sm shrink-0 transition">Switch Menu OFF</button>
+        </div>
+
+        <div class="admin-card rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-4 gap-3">
+          <input id="dish-name" type="text" placeholder="Dish Name *" class="bg-cream-50 border border-cream-300 rounded-xl px-3 py-2 text-sm" />
+          <input id="dish-category" type="text" placeholder="Category (e.g. Coffee)" class="bg-cream-50 border border-cream-300 rounded-xl px-3 py-2 text-sm" />
+          <input id="dish-price" type="number" placeholder="Price (₹) *" class="bg-cream-50 border border-cream-300 rounded-xl px-3 py-2 text-sm" />
+          <button type="button" onclick="saveMenuDish()" class="bg-terracotta-500 text-white font-bold text-xs rounded-xl px-4 py-2">+ Add Dish</button>
+        </div>
+
+        <div id="admin-menu-items-list" class="admin-card rounded-2xl divide-y divide-cream-200"></div>
+      </div>
+
+      <!-- TAB 3: CUSTOMERS & BILLS -->
+      <div id="view-admin-customers" class="hidden space-y-4">
+        <div class="espresso-hero text-cream-50 rounded-3xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <span class="text-[10px] font-extrabold uppercase tracking-widest text-amber-300">Customer Directory &amp; Bill Editor</span>
+            <h2 class="font-display font-extrabold text-lg sm:text-xl text-white mt-0.5">Manage Customer Details &amp; Invoices</h2>
+            <p class="text-xs text-cream-300 mt-0.5">Search customers, edit names or WhatsApp numbers, adjust GST, and resend E-Bills.</p>
+          </div>
+          <input id="cust-crm-search" type="text" oninput="renderAdminCustomerDirectory()" placeholder="Search name, WhatsApp, bill #..." class="bg-white text-espresso-900 rounded-xl px-4 py-2.5 text-xs font-bold w-full sm:w-64" />
+        </div>
+
+        <div class="admin-card rounded-3xl overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-cream-100 text-espresso-800 font-bold uppercase text-[10px]">
+                <tr>
+                  <th class="px-4 py-3">Bill #</th>
+                  <th class="px-4 py-3">Customer Name</th>
+                  <th class="px-4 py-3">WhatsApp No.</th>
+                  <th class="px-4 py-3">Table</th>
+                  <th class="px-4 py-3">Subtotal / GST</th>
+                  <th class="px-4 py-3">Grand Total</th>
+                  <th class="px-4 py-3">Status</th>
+                  <th class="px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="admin-customer-crm-tbody" class="divide-y divide-cream-200"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 4: QR CODE STUDIO -->
+      <div id="view-admin-qr" class="hidden space-y-4">
+        <div class="admin-card rounded-3xl p-5 space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h2 class="font-display font-extrabold text-lg text-espresso-900">QR Code Customization Studio</h2>
+              <p class="text-xs text-espresso-600">Edit table names/zones, QR colors, scan tagline, or regenerate encrypted table tokens.</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="saveQrCustomization()" class="espresso-hero text-white font-bold text-xs px-4 py-2.5 rounded-xl">Save QR Branding ✓</button>
+              <button type="button" onclick="window.print()" class="bg-terracotta-500 text-white font-bold text-xs px-4 py-2.5 rounded-xl">Print Tent Cards</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div>
+              <label class="block text-[11px] font-bold uppercase text-espresso-600 mb-1">Total Tables</label>
+              <div class="flex gap-1.5">
+                <input id="qr-num-tables" type="number" min="1" max="50" value="8" class="w-full bg-cream-50 border border-cream-300 rounded-xl px-3 py-2 text-sm font-bold" />
+                <button type="button" onclick="generateEncryptedTableQRs()" class="bg-cream-200 hover:bg-cream-300 text-espresso-900 font-bold text-xs px-3 rounded-xl shrink-0">Reset</button>
+              </div>
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold uppercase text-espresso-600 mb-1">QR Card Tagline</label>
+              <input id="qr-custom-tagline" type="text" placeholder="Scan to View Menu & Order" class="w-full bg-cream-50 border border-cream-300 rounded-xl px-3 py-2 text-xs font-bold" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold uppercase text-espresso-600 mb-1">QR Code Ink Color</label>
+              <input id="qr-custom-color" type="color" value="#140B06" class="w-full h-9 bg-cream-50 border border-cream-300 rounded-xl px-1.5 py-1 cursor-pointer" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold uppercase text-espresso-600 mb-1">Website Base URL</label>
+              <input id="qr-site-url" type="text" class="w-full bg-cream-50 border border-cream-300 rounded-xl px-3 py-2 text-xs font-mono" />
+            </div>
+          </div>
+
+          <div class="pt-2 border-t border-cream-200">
+            <label class="block text-xs font-bold text-espresso-800 mb-2">Edit Individual Table Names / Seating Zones</label>
+            <div id="qr-table-names-editor" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5"></div>
+          </div>
+        </div>
+
+        <div id="qr-print-sheet" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4"></div>
+      </div>
+
+      <!-- TAB 5: CUSTOMER FEEDBACK -->
+      <div id="view-admin-feedback" class="hidden space-y-4">
+        <div class="espresso-hero text-cream-50 rounded-3xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <span class="text-[10px] font-extrabold uppercase tracking-widest text-amber-300">Verified Customer Reviews</span>
+            <h2 class="font-display font-extrabold text-lg sm:text-xl text-white mt-0.5">Customer Star Feedback Dashboard</h2>
+            <p class="text-xs text-cream-300 mt-0.5">Ratings submitted via WhatsApp E-Bill link or direct WhatsApp star reply.</p>
+          </div>
+          <div class="bg-white/10 border border-white/15 rounded-2xl px-4 py-2.5 text-center">
+            <div id="fb-board-avg" class="font-display font-extrabold text-2xl text-amber-300">0.0 ★</div>
+            <div id="fb-board-count" class="text-[11px] text-cream-200">0 total reviews</div>
+          </div>
+        </div>
+
+        <div id="admin-feedback-full-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+      </div>
+
+      <!-- TAB 6: WHATSAPP LINKED DEVICE -->
+      <div id="view-admin-whatsapp" class="hidden grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div class="admin-card rounded-3xl p-5 sm:p-6 text-center space-y-4 border-2 border-olive-600/40">
+          <div id="wa-tab-status-pill" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-olive-100 text-olive-600">
+            WhatsApp Linked Device
+          </div>
+          <h2 class="font-display font-extrabold text-lg text-espresso-900">Link Your WhatsApp</h2>
+          <p class="text-xs text-espresso-600 leading-relaxed">
+            Open <strong>WhatsApp &gt; Linked Devices &gt; Link a Device</strong> on your phone and scan this QR code directly on your website.
+          </p>
+          <div id="website-whatsapp-qr-box" class="bg-white p-4 rounded-2xl border-2 border-espresso-900 inline-block mx-auto shadow-sm min-h-[210px] min-w-[210px] flex items-center justify-center">
+            <span class="text-xs text-espresso-600">Waiting for Render Bridge QR...</span>
+          </div>
+        </div>
+
+        <div class="lg:col-span-2 space-y-4">
+          <div class="admin-card rounded-3xl p-5 space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="font-display font-extrabold text-base text-espresso-900">Sent &amp; Queued WhatsApp E-Bills</h3>
+              <span id="wa-queue-badge" class="text-xs font-bold text-olive-600">0 Sent</span>
+            </div>
+            <div id="ana-wa-outbox-list" class="space-y-2 max-h-64 overflow-y-auto"></div>
+          </div>
+
+          <div class="admin-card rounded-3xl p-5 space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="font-display font-extrabold text-sm text-espresso-900">Auto-Receipt + Feedback Message Template</h3>
+              <label class="flex items-center gap-2 text-xs font-bold text-olive-600 cursor-pointer">
+                <input id="set-wa-auto-enabled" type="checkbox" checked class="w-4 h-4 accent-olive-600" />
+                <span>Auto-Send Enabled</span>
+              </label>
+            </div>
+            <textarea id="set-wa-template" rows="6" class="w-full bg-cream-50 border border-cream-300 rounded-xl p-3 text-xs font-mono"></textarea>
+            <p class="text-[11px] text-espresso-600">Tags: <code>{cafe}</code>, <code>{name}</code>, <code>{table}</code>, <code>{bill}</code>, <code>{amount}</code>, <code>{mode}</code>, <code>{invoiceLink}</code></p>
+            <button type="button" onclick="saveCafeSettings()" class="espresso-hero text-white font-bold text-xs px-4 py-2.5 rounded-xl">Save WhatsApp Template</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 7: GST & UPI SETTINGS -->
+      <div id="view-admin-settings" class="hidden grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div class="admin-card rounded-3xl p-5 sm:p-6 space-y-4 border-2 border-terracotta-500/30">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="font-display font-extrabold text-base text-espresso-900">GST &amp; Invoice Tax Settings</h2>
+              <p class="text-xs text-espresso-600">Toggle GST ON/OFF anytime or adjust GST percentage</p>
+            </div>
+            <label class="flex items-center gap-2 text-xs font-extrabold text-olive-600 bg-olive-100 px-3 py-1.5 rounded-xl cursor-pointer">
+              <input id="set-gst-enabled" type="checkbox" checked class="w-4 h-4 accent-olive-600" />
+              <span>GST ON</span>
+            </label>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-bold text-espresso-800 mb-1">GST Rate (%)</label>
+              <input id="set-gst-rate" type="number" min="0" max="28" step="0.5" value="5" class="w-full bg-cream-50 border border-cream-300 rounded-xl px-3.5 py-2.5 text-sm font-mono font-bold" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-espresso-800 mb-1">Business GSTIN (Optional)</label>
+              <input id="set-gstin" type="text" maxlength="15" placeholder="27AABCU9603R1ZM" class="w-full bg-cream-50 border border-cream-300 rounded-xl px-3.5 py-2.5 text-sm font-mono uppercase" />
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-espresso-800 mb-1">Cafe Street Address (Shown on Invoice)</label>
+            <input id="set-cafe-address" type="text" placeholder="Main Road, Parbhani, Maharashtra" class="w-full bg-cream-50 border border-cream-300 rounded-xl px-3.5 py-2.5 text-sm" />
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-espresso-800 mb-1">Invoice Footer Note</label>
+            <input id="set-invoice-footer" type="text" placeholder="Thank you for visiting! Have a great day." class="w-full bg-cream-50 border border-cream-300 rounded-xl px-3.5 py-2.5 text-sm" />
+          </div>
+
+          <div class="pt-2 border-t border-cream-200 space-y-2">
+            <h3 class="font-display font-extrabold text-sm text-espresso-900">Admin Android App — Device Sync API Key</h3>
+            <div class="bg-espresso-900 text-cream-50 rounded-2xl p-3.5 space-y-2">
+              <div class="flex items-center gap-2">
+                <input id="set-device-api-key" type="text" readonly class="flex-1 bg-white/10 border border-white/15 rounded-xl px-3 py-2 text-xs font-mono font-bold text-amber-300" />
+                <button type="button" onclick="copyDeviceApiKey()" class="bg-emerald-500 text-espresso-900 font-extrabold text-xs px-3 py-2 rounded-xl">Copy</button>
+              </div>
+              <button type="button" onclick="regenerateDeviceApiKey()" class="text-[11px] font-bold text-amber-300 hover:underline">↻ Regenerate Key</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="admin-card rounded-3xl p-5 sm:p-6 space-y-4">
+          <h2 class="font-display font-extrabold text-base text-espresso-900">Anytime UPI &amp; Cafe Profile Settings</h2>
+          <div>
+            <label class="block text-xs font-bold text-espresso-800 mb-1">Cafe Display Name</label>
+            <input id="set-cafe-name" type="text" class="w-full bg-cream-50 border border-cream-300 rounded-xl px-3.5 py-2.5 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-espresso-800 mb-1">Active Receiving UPI ID (Change Anytime)</label>
+            <input id="set-upi-id" type="text" class="w-full bg-cream-50 border border-cream-300 rounded-xl px-3.5 py-2.5 text-sm font-mono font-bold" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-espresso-800 mb-1">UPI Payee Name (Shown in GPay/PhonePe)</label>
+            <input id="set-upi-payee" type="text" placeholder="Roast & Crumb Cafe" class="w-full bg-cream-50 border border-cream-300 rounded-xl px-3.5 py-2.5 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-espresso-800 mb-1">Admin Counter PIN</label>
+            <input id="set-admin-pin" type="text" class="w-full bg-cream-50 border border-cream-300 rounded-xl px-3.5 py-2.5 text-sm font-mono" />
+          </div>
+          <button type="button" onclick="saveCafeSettings()" class="w-full espresso-hero text-white font-display font-bold text-xs py-3.5 rounded-xl shadow-md">Save All GST, UPI &amp; Cafe Settings ✓</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- External Modular JS Files -->
+  <script src="./core-customer.js"></script>
+  <script src="./admin-panel.js"></script>
+  <script src="./invoice-whatsapp.js"></script>
+</body>
+</html>
